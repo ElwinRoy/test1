@@ -1,166 +1,85 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Inside the Globe – Full 180° Up & Down</title>
-  <style>
-    * { margin:0; padding:0; box-sizing:border-box; }
-    body, html { height:100%; overflow:hidden; background:#000; }
-    #globe {
-      width:100vw; height:100vh;
-      background: url('https://pannellum.org/images/bma-0.jpg') center center no-repeat;
-      background-size: auto 200%;   /* This is the key: full height = 200% */
-      cursor: grab;
-      user-select: none;
-      touch-action: none;
-    }
-    #globe:active { cursor: grabbing; }
-
-    .info {
-      position: fixed;
-      bottom: 20px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(0,0,0,0.6);
-      color: white;
-      padding: 12px 30px;
-      border-radius: 50px;
-      font: 15px/1 system-ui, sans-serif;
-      backdrop-filter: blur(10px);
-      z-index: 10;
-      pointer-events: none;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>360 Panorama Viewer</title>
+<style>
+  body, html { margin:0; height:100%; overflow:hidden; background:#000; }
+  canvas { display:block; }
+</style>
 </head>
 <body>
 
-<div id="globe"></div>
-<div class="info">Drag • Pinch/Scroll to zoom • Tilt phone</div>
-
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-  const globe = document.getElementById('globe');
+let scene, camera, renderer, sphere, isDragging=false;
+let prevX=0, prevY=0, yaw=0, pitch=0;
 
-  let yaw   = 0;    // degrees
-  let pitch = 0;    // -90° (straight down) to +90° (straight up)
-  let zoom  = 1;    // 1 = default FOV
+init();
+animate();
 
-  function render() {
-    // Horizontal: full 360°
-    const bgX = ((yaw % 360) + 360) % 360 / 3.6;  // 0–100%
+function init() {
+  scene = new THREE.Scene();
 
-    // Vertical: -90° → 0%, +90° → 100%
-    const bgY = 50 + pitch * (50 / 90);          // pitch in degrees → percentage
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 1, 1000);
+  camera.position.set(0,0,0);
 
-    globe.style.backgroundPosition = `${bgX}% ${bgY}%`;
-    globe.style.backgroundSize = `${zoom * 200}% auto`;  // 200% width base + zoom
-  }
+  renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.body.appendChild(renderer.domElement);
 
-  // === Drag controls ===
-  let dragging = false;
-  let prevX, prevY;
+  const texture = new THREE.TextureLoader().load("https://pannellum.org/images/bma-0.jpg");
 
-  const start = e => {
-    dragging = true;
-    const t = e.touches ? e.touches[0] : e;
-    prevX = t.clientX;
-    prevY = t.clientY;
-    e.preventDefault();
-  };
+  const geometry = new THREE.SphereGeometry(500, 60, 40);
+  geometry.scale(-1, 1, 1);   // invert sphere to view from inside
 
-  const move = e => {
-    if (!dragging) return;
-    const t = e.touches ? e.touches[0] : e;
-    const dx = t.clientX - prevX;
-    const dy = t.clientY - prevY;
-    prevX = t.clientX;
-    prevY = t.clientY;
+  const material = new THREE.MeshBasicMaterial({ map:texture });
+  sphere = new THREE.Mesh(geometry, material);
+  scene.add(sphere);
 
-    yaw   -= dx * 0.5;
-    pitch -= dy * 0.3;
+  renderer.domElement.addEventListener("mousedown", startDrag);
+  renderer.domElement.addEventListener("mousemove", onDrag);
+  renderer.domElement.addEventListener("mouseup", () => isDragging=false);
+  renderer.domElement.addEventListener("wheel", zoom);
 
-    // Full 180° vertical freedom!
-    pitch = Math.max(-90, Math.min(90, pitch));
-
-    render();
-  };
-
-  const end = () => dragging = false;
-
-  globe.addEventListener('mousedown', start);
-  globe.addEventListener('touchstart', start, {passive:false});
-
-  window.addEventListener('mousemove', move);
-  window.addEventListener('touchmove', move, {passive:false});
-
-  window.addEventListener('mouseup', end);
-  window.addEventListener('touchend', end);
-
-  // === Zoom (mouse wheel + pinch) ===
-  globe.addEventListener('wheel', e => {
-    e.preventDefault();
-    zoom += e.deltaY * -0.002;
-    zoom = Math.max(0.8, Math.min(6, zoom));
-    render();
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
   });
+}
 
-  let pinchDist = 0;
-  globe.addEventListener('touchstart', e => {
-    if (e.touches.length === 2) {
-      pinchDist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-    }
-  });
+function startDrag(e) {
+  isDragging = true;
+  prevX = e.clientX;
+  prevY = e.clientY;
+}
 
-  globe.addEventListener('touchmove', e => {
-    if (e.touches.length === 2) {
-      e.preventDefault();
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      zoom += (dist - pinchDist) * 0.005;
-      zoom = Math.max(0.8, Math.min(6, zoom));
-      pinchDist = dist;
-      render();
-    }
-  });
+function onDrag(e) {
+  if (!isDragging) return;
 
-  // === Device Orientation (phone tilt) ===
-  if (window.DeviceOrientationEvent) {
-    let baseAlpha = null;
+  yaw   -= (e.clientX - prevX) * 0.2;
+  pitch -= (e.clientY - prevY) * 0.2;
 
-    const orient = e => {
-      if (e.alpha === null) return;
-      if (baseAlpha === null) baseAlpha = e.alpha;
+  pitch = Math.max(-90, Math.min(90, pitch));
 
-      yaw = (e.alpha - baseAlpha + 360) % 360;
+  prevX = e.clientX;
+  prevY = e.clientY;
+}
 
-      if (Math.abs(window.orientation || 0) === 90) {
-        pitch = (window.orientation > 0 ? e.gamma : -e.gamma);
-      } else {
-        pitch = e.beta || 0;
-      }
+function zoom(e) {
+  camera.fov += e.deltaY * 0.01;
+  camera.fov = Math.max(30, Math.min(100, camera.fov));
+  camera.updateProjectionMatrix();
+}
 
-      pitch = Math.max(-90, Math.min(90, pitch));
-      render();
-    };
-
-    window.addEventListener('deviceorientation', orient);
-
-    // iOS permission
-    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-      globe.addEventListener('click', () => {
-        DeviceOrientationEvent.requestPermission().then(r => {
-          if (r === 'granted') window.addEventListener('deviceorientation', orient);
-        });
-      }, {once: true});
-    }
-  }
-
-  render();
+function animate() {
+  requestAnimationFrame(animate);
+  camera.rotation.set(THREE.MathUtils.degToRad(pitch), THREE.MathUtils.degToRad(yaw), 0);
+  renderer.render(scene, camera);
+}
 </script>
+
 </body>
 </html>
