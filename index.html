@@ -3,36 +3,30 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>360° Panorama Viewer</title>
+  <title>Inside the Globe – Full 180° Up & Down</title>
   <style>
     * { margin:0; padding:0; box-sizing:border-box; }
-    body, html {
-      height: 100%;
-      overflow: hidden;
-      background: #000;
-      touch-action: pan-y;
-    }
-    #panorama {
-      width: 100%;
-      height: 100%;
-    background: url('https://pannellum.org/images/alma.jpg') center/cover no-repeat;
-      background-size: 300% auto;  
-      background-repeat: repeat-x;
+    body, html { height:100%; overflow:hidden; background:#000; }
+    #globe {
+      width:100vw; height:100vh;
+      background: url('https://pannellum.org/images/bma-0.jpg') center center no-repeat;
+      background-size: auto 200%;   /* This is the key: full height = 200% */
       cursor: grab;
+      user-select: none;
+      touch-action: none;
     }
-    #panorama:active { cursor: grabbing; }
+    #globe:active { cursor: grabbing; }
 
-    .instructions {
+    .info {
       position: fixed;
       bottom: 20px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(0,0,0,0.6);
       color: white;
-      padding: 10px 20px;
-      border-radius: 30px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      font-size: 14px;
+      padding: 12px 30px;
+      border-radius: 50px;
+      font: 15px/1 system-ui, sans-serif;
       backdrop-filter: blur(10px);
       z-index: 10;
       pointer-events: none;
@@ -41,97 +35,132 @@
 </head>
 <body>
 
-  <div id="panorama"></div>
+<div id="globe"></div>
+<div class="info">Drag • Pinch/Scroll to zoom • Tilt phone</div>
 
-  <div class="instructions">
-    Drag with mouse • Move phone to look around 360°
-  </div>
+<script>
+  const globe = document.getElementById('globe');
 
-  <script>
-    const pano = document.getElementById('panorama');
-    let isDragging = false;
-    let startX = 0;
-    let scrollLeft = 0;
+  let yaw   = 0;    // degrees
+  let pitch = 0;    // -90° (straight down) to +90° (straight up)
+  let zoom  = 1;    // 1 = default FOV
 
-    const totalWidth = pano.clientWidth * 3;        
-    const loopWidth = pano.clientWidth;    
+  function render() {
+    // Horizontal: full 360°
+    const bgX = ((yaw % 360) + 360) % 360 / 3.6;  // 0–100%
 
-    const setPosition = (pos) => {
-      while (pos > 0) pos -= loopWidth;
-      while (pos < -loopWidth * 2) pos += loopWidth;
-      pano.style.backgroundPositionX = `${pos}px`;
-    };
+    // Vertical: -90° → 0%, +90° → 100%
+    const bgY = 50 + pitch * (50 / 90);          // pitch in degrees → percentage
 
-    const start = (e) => {
-      isDragging = true;
-      startX = (e.type.includes('touch') ? e.touches[0].clientX : e.clientX);
-      scrollLeft = parseFloat(getComputedStyle(pano).backgroundPositionX) || 0;
-    };
+    globe.style.backgroundPosition = `${bgX}% ${bgY}%`;
+    globe.style.backgroundSize = `${zoom * 200}% auto`;  // 200% width base + zoom
+  }
 
-    const move = (e) => {
-      if (!isDragging) return;
-      e.preventDefault();
-      const x = e.type.includes('touch') ? e.touches[0].clientX : e.clientX;
-      const walk = (x - startX) * 2.5; // sensitivity
-      let newPos = scrollLeft + walk;
-      setPosition(newPos);
-    };
+  // === Drag controls ===
+  let dragging = false;
+  let prevX, prevY;
 
-    const end = () => {
-      isDragging = false;
-    };
+  const start = e => {
+    dragging = true;
+    const t = e.touches ? e.touches[0] : e;
+    prevX = t.clientX;
+    prevY = t.clientY;
+    e.preventDefault();
+  };
 
-    pano.addEventListener('mousedown', start);
-    pano.addEventListener('mousemove', move);
-    pano.addEventListener('mouseup', end);
-    pano.addEventListener('mouseleave', end);
+  const move = e => {
+    if (!dragging) return;
+    const t = e.touches ? e.touches[0] : e;
+    const dx = t.clientX - prevX;
+    const dy = t.clientY - prevY;
+    prevX = t.clientX;
+    prevY = t.clientY;
 
-    pano.addEventListener('touchstart', start, { passive: true });
-    pano.addEventListener('touchmove', move, { passive: false });
-    pano.addEventListener('touchend', end);
+    yaw   -= dx * 0.5;
+    pitch -= dy * 0.3;
 
-    let gyroActive = false;
+    // Full 180° vertical freedom!
+    pitch = Math.max(-90, Math.min(90, pitch));
 
-    const handleOrientation = (event) => {
-      if (!gyroActive) return;
-      let tilt = event.gamma;
-      if (tilt === null) return;
+    render();
+  };
 
-      if (window.orientation !== undefined) {
-        if (Math.abs(window.orientation) === 90) tilt = event.beta; 
-      }
+  const end = () => dragging = false;
 
-      const percent = (tilt + 90) / 180; 
-      const pos = -percent * loopWidth * 2; 
-      setPosition(pos);
-    };
+  globe.addEventListener('mousedown', start);
+  globe.addEventListener('touchstart', start, {passive:false});
 
-    if (window.DeviceOrientationEvent) {
-      window.addEventListener('deviceorientation', handleOrientation);
+  window.addEventListener('mousemove', move);
+  window.addEventListener('touchmove', move, {passive:false});
 
-      // iOS 13+ requires permission
-      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-        pano.addEventListener('click', function requestGyro() {
-          DeviceOrientationEvent.requestPermission()
-            .then(resp => {
-              if (resp === 'granted') {
-                gyroActive = true;
-                console.log('Gyroscope permission granted');
-              }
-            })
-            .catch(console.error);
-          pano.removeEventListener('click', requestGyro);
-        }, { once: true });
-      } else {
-        gyroActive = true; 
-      }
+  window.addEventListener('mouseup', end);
+  window.addEventListener('touchend', end);
+
+  // === Zoom (mouse wheel + pinch) ===
+  globe.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoom += e.deltaY * -0.002;
+    zoom = Math.max(0.8, Math.min(6, zoom));
+    render();
+  });
+
+  let pinchDist = 0;
+  globe.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) {
+      pinchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
     }
+  });
 
-    window.addEventListener('resize', () => {
-      setPosition(-pano.clientWidth);
-    });
+  globe.addEventListener('touchmove', e => {
+    if (e.touches.length === 2) {
+      e.preventDefault();
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      zoom += (dist - pinchDist) * 0.005;
+      zoom = Math.max(0.8, Math.min(6, zoom));
+      pinchDist = dist;
+      render();
+    }
+  });
 
-    setPosition(-pano.clientWidth);
-  </script>
+  // === Device Orientation (phone tilt) ===
+  if (window.DeviceOrientationEvent) {
+    let baseAlpha = null;
+
+    const orient = e => {
+      if (e.alpha === null) return;
+      if (baseAlpha === null) baseAlpha = e.alpha;
+
+      yaw = (e.alpha - baseAlpha + 360) % 360;
+
+      if (Math.abs(window.orientation || 0) === 90) {
+        pitch = (window.orientation > 0 ? e.gamma : -e.gamma);
+      } else {
+        pitch = e.beta || 0;
+      }
+
+      pitch = Math.max(-90, Math.min(90, pitch));
+      render();
+    };
+
+    window.addEventListener('deviceorientation', orient);
+
+    // iOS permission
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      globe.addEventListener('click', () => {
+        DeviceOrientationEvent.requestPermission().then(r => {
+          if (r === 'granted') window.addEventListener('deviceorientation', orient);
+        });
+      }, {once: true});
+    }
+  }
+
+  render();
+</script>
 </body>
 </html>
